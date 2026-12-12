@@ -1,21 +1,14 @@
 """
-Машина логического вывода (МЛВ) на основе семантической сети.
-Преобразует факты из рабочей памяти в активные узлы сети и распространяет
-активацию по связям CAUSES (логическое ИЛИ) и REQUIRES (логическое И).
+Машина логического вывода (МЛВ) на семантической сети.
+Сопоставляет факты из рабочей памяти с узлами факторов, анализирует связи
+'приводит_к', 'повышает' и 'снижает', выбирает оценку и её унаследованные
+свойства по IS-A / AKO, сохраняя результат и шаги вывода в WorkingMemory.
 """
 
-from typing import Dict, List, Set
+from typing import List
 
 from semantic_network import SemanticNetwork
 from working_memory import WorkingMemory
-
-
-GRADE_NODES = (
-    "Отлично (5)",
-    "Хорошо (4)",
-    "Удовлетворительно (3)",
-    "Неудовлетворительно (2)",
-)
 
 
 class SemanticInferenceEngine:
@@ -24,98 +17,92 @@ class SemanticInferenceEngine:
     def __init__(self, network: SemanticNetwork, wm: WorkingMemory) -> None:
         self.network = network
         self.wm = wm
-        self.active_nodes: Set[str] = set()
 
-    def _map_working_memory_to_nodes(self) -> List[str]:
-        """Сопоставляет факты пользователя из РП с входными концепциями сети."""
-        initial_active: List[str] = []
-
+    def _map_facts_to_nodes(self) -> List[str]:
+        """Преобразует входные параметры из РП в активные узлы-признаки сети."""
         att = self.wm.get_fact("attendance_percent")
         att_thr = self.wm.get_fact("attendance_threshold", 75)
-        initial_active.append("Посещаемость >= 75%" if att >= att_thr else "Посещаемость < 75%")
 
         labs = self.wm.get_fact("labs_completed")
         req_labs = self.wm.get_fact("required_labs", 5)
-        initial_active.append("Лабораторные >= 5" if labs >= req_labs else "Лабораторные < 5")
 
         prep = self.wm.get_fact("prep_hours")
         min_prep = self.wm.get_fact("min_prep_hours", 12)
-        initial_active.append("Подготовка >= 12 ч" if prep >= min_prep else "Подготовка < 12 ч")
 
         teacher = self.wm.get_fact("teacher_strictness")
-        initial_active.append(
-            "Преподаватель: мягкий" if teacher == "мягкий" else "Преподаватель: строгий"
-        )
-
         noise = self.wm.get_fact("auditorium_noise")
-        initial_active.append("Аудитория: тихо" if noise == "тихо" else "Аудитория: шумно")
 
-        return initial_active
-
-    def _sync_derived_fact_to_wm(self, node_name: str) -> None:
-        """Сохраняет активированный концепт в понятном виде в рабочей памяти."""
-        if node_name in ("Сильная база", "Средняя база", "Слабая база"):
-            self.wm.set_fact("study_base", node_name, source="derived")
-        elif node_name in ("Высокий потенциал", "Средний потенциал", "Низкий потенциал"):
-            self.wm.set_fact("answer_potential", node_name, source="derived")
-        elif node_name in ("Благоприятные условия", "Напряжённые условия"):
-            self.wm.set_fact("exam_conditions", node_name, source="derived")
-        elif node_name in GRADE_NODES:
-            self.wm.set_fact("grade_label", node_name, source="derived")
-            props = [p for p, _ in self.network.get_inherited_properties(node_name)]
-            self.wm.set_fact("grade_properties", ", ".join(props) if props else "нет", source="derived")
+        active = [
+            "Высокая посещаемость" if att >= att_thr else "Низкая посещаемость",
+            "Лабораторные сданы" if labs >= req_labs else "Долги по лабораторным",
+            "Хорошая подготовка" if prep >= min_prep else "Слабая подготовка",
+            "Благоприятные условия"
+            if (teacher == "мягкий" and noise == "тихо")
+            else "Напряжённые условия",
+        ]
+        return active
 
     def run(self) -> None:
-        """Выполняет волновой логический вывод по графу семантической сети."""
-        self.active_nodes.clear()
-        step_counter = 0
+        """Выполняет логический вывод по связям семантической сети."""
+        active_factors = self._map_facts_to_nodes()
+        self.wm.set_fact("active_factors", ", ".join(active_factors), source="derived")
 
-        # 1. Активация стартовых узлов из фактов РП
-        start_nodes = self._map_working_memory_to_nodes()
-        for node_name in start_nodes:
-            self.active_nodes.add(node_name)
+        step = 0
+        direct_grades: List[str] = []
+        positive_factors: List[str] = []
+        negative_factors: List[str] = []
 
-        self.wm.set_fact("activated_inputs", ", ".join(start_nodes), source="derived")
+        # 1. Анализ исходящих связей влияния от активных факторов
+        for factor in active_factors:
+            for rel in self.network.get_outgoing(factor, ("приводит_к", "повышает", "снижает")):
+                step += 1
+                if rel.relation_type == "приводит_к":
+                    direct_grades.append(rel.target)
+                elif rel.relation_type == "повышает":
+                    positive_factors.append(factor)
+                elif rel.relation_type == "снижает":
+                    negative_factors.append(factor)
 
-        # 2. Волновое распространение активации по связям CAUSES и REQUIRES
-        changed = True
-        while changed:
-            changed = False
-            for node_name in self.network.nodes:
-                if node_name in self.active_nodes:
-                    continue
+                self.wm.record_step(
+                    rule_id=step,
+                    rule_name=f"Связь '{rel.relation_type}'",
+                    strategy_name="Семантический вывод",
+                    matched_facts={factor: "активен"},
+                    added_facts={rel.relation_type: rel.target},
+                )
 
-                # Проверка активации по связи CAUSES (достаточно одной активной причины)
-                incoming_causes = self.network.get_incoming(node_name, ("CAUSES",))
-                active_causes = [r.source for r in incoming_causes if r.source in self.active_nodes]
+        # 2. Определение итоговой оценки
+        if direct_grades:
+            final_grade = direct_grades[0]
+            reason = "Есть блокирующий фактор (долги по лабораторным работам)"
+        else:
+            pos_count = len(positive_factors)
+            if pos_count >= 4:
+                final_grade = "Отлично (5)"
+            elif pos_count == 3:
+                final_grade = "Хорошо (4)"
+            elif pos_count == 2:
+                final_grade = "Удовлетворительно (3)"
+            else:
+                final_grade = "Неудовлетворительно (2)"
+            reason = (
+                f"Повышающих факторов: {len(positive_factors)}, "
+                f"снижающих факторов: {len(negative_factors)}"
+            )
 
-                if active_causes:
-                    self.active_nodes.add(node_name)
-                    changed = True
-                    step_counter += 1
-                    self._sync_derived_fact_to_wm(node_name)
-                    self.wm.record_step(
-                        rule_id=step_counter,
-                        rule_name=f"Активация узла '{node_name}' (связь CAUSES)",
-                        strategy_name="Обход семантической сети",
-                        matched_facts={src: "активен" for src in active_causes},
-                        added_facts={"активирован_узел": node_name},
-                    )
-                    continue
+        self.wm.set_fact("grade_label", final_grade, source="derived")
+        self.wm.set_fact("grade_reason", reason, source="derived")
 
-                # Проверка активации по связям REQUIRES (нужны ВСЕ требуемые узлы)
-                outgoing_requires = self.network.get_outgoing(node_name, ("REQUIRES",))
-                if outgoing_requires:
-                    required_targets = [r.target for r in outgoing_requires]
-                    if all(req in self.active_nodes for req in required_targets):
-                        self.active_nodes.add(node_name)
-                        changed = True
-                        step_counter += 1
-                        self._sync_derived_fact_to_wm(node_name)
-                        self.wm.record_step(
-                            rule_id=step_counter,
-                            rule_name=f"Активация узла '{node_name}' (конъюнкция REQUIRES)",
-                            strategy_name="Обход семантической сети",
-                            matched_facts={req: "активен" for req in required_targets},
-                            added_facts={"активирован_узел": node_name},
-                        )
+        # 3. Получение прямых и унаследованных свойств оценки (по IS-A / AKO)
+        props = self.network.get_inherited_properties(final_grade)
+        props_text = ", ".join(f"{prop} (от '{owner}')" for prop, owner in props)
+        self.wm.set_fact("grade_properties", props_text if props_text else "нет", source="derived")
+
+        step += 1
+        self.wm.record_step(
+            rule_id=step,
+            rule_name="Выбор итоговой оценки и наследование свойств",
+            strategy_name="Семантический вывод",
+            matched_facts={"основание": reason},
+            added_facts={"итоговая_оценка": final_grade},
+        )

@@ -1,7 +1,6 @@
 """
 Компонента объяснения для семантической ЭС.
-Модернизирована под путь активации узлов семантической сети, но по-прежнему
-получает всю информацию исключительно из рабочей памяти (WorkingMemory).
+Получает всю информацию исключительно из рабочей памяти (WorkingMemory).
 """
 
 from typing import Dict
@@ -9,9 +8,6 @@ from working_memory import WorkingMemory
 
 
 FACT_NAMES_RU: Dict[str, str] = {
-    "required_labs": "Требуется лабораторных работ",
-    "attendance_threshold": "Порог посещаемости (%)",
-    "min_prep_hours": "Минимум часов подготовки",
     "attendance_percent": "Посещаемость (%)",
     "labs_completed": "Сдано лабораторных",
     "prep_hours": "Часов подготовки",
@@ -21,47 +17,41 @@ FACT_NAMES_RU: Dict[str, str] = {
 
 
 class ExplanationModule:
-    """Формирует итоговое заключение и трассу активации узлов сети."""
+    """Формирует итоговый прогноз и объяснение по шагам обхода сети."""
 
     def __init__(self, working_memory: WorkingMemory) -> None:
         self.wm = working_memory
 
     def build_summary(self) -> str:
-        """Формирует итоговый прогноз по данным из рабочей памяти."""
-        base = self.wm.get_fact("study_base", "не определена")
-        potential = self.wm.get_fact("answer_potential", "не определён")
-        conditions = self.wm.get_fact("exam_conditions", "не определены")
+        """Формирует итоговую сводку на основе данных из РП."""
+        factors = self.wm.get_fact("active_factors", "нет")
         grade = self.wm.get_fact("grade_label", "не определена")
+        reason = self.wm.get_fact("grade_reason", "")
         props = self.wm.get_fact("grade_properties", "нет")
 
         lines = [
-            "================================================",
+            "======================================================",
             "РЕЗУЛЬТАТ ПРОГНОЗА (СЕМАНТИЧЕСКАЯ СЕТЬ):",
-            f"  Учебная база:          {base}",
-            f"  Потенциал ответа:      {potential}",
-            f"  Условия экзамена:      {conditions}",
-            f"  Ожидаемая оценка:      {grade}",
-            f"  Свойства (по IS-A/AKO): {props}",
-            "================================================",
+            f"  Активные факторы:     {factors}",
+            f"  Обоснование:          {reason}",
+            f"  Ожидаемая оценка:     {grade}",
+            f"  Свойства (IS-A/AKO):  {props}",
+            "======================================================",
         ]
         return "\n".join(lines)
 
     def build_explanation(self) -> str:
-        """Формирует пошаговое объяснение активации узлов графа."""
+        """Формирует пошаговое объяснение хода рассуждений из журнала РП."""
         trace = self.wm.get_trace_log()
-        inputs = self.wm.get_fact("activated_inputs", "")
-
-        lines = ["=== Объяснение логического вывода (Семантическая сеть) ==="]
-        lines.append("Исходные данные в РП:")
+        lines = ["=== Объяснение логического вывода ==="]
+        lines.append("Исходные данные от пользователя:")
         for k, v in self.wm.get_user_facts().items():
-            label = FACT_NAMES_RU.get(k, k)
-            lines.append(f"  * {label}: {v}")
+            lines.append(f"  * {FACT_NAMES_RU.get(k, k)}: {v}")
 
-        lines.append(f"\nАктивированы стартовые узлы: {inputs}\n")
-        lines.append("Последовательность активации узлов графа:")
+        lines.append("\nПройденные связи семантической сети:")
         for step in trace:
-            causes = ", ".join(step.matched_facts.keys())
-            target = step.added_facts.get("активирован_узел", "")
-            lines.append(f"{step.step_number}. Узел '{target}' активирован (основание: {causes})")
+            src = ", ".join(step.matched_facts.keys())
+            dst = ", ".join(f"{k} -> {v}" for k, v in step.added_facts.items())
+            lines.append(f"  {step.step_number}. [{src}] ({step.rule_name}): {dst}")
 
         return "\n".join(lines)

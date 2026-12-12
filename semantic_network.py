@@ -1,7 +1,8 @@
 """
 Ядро семантической сети.
-Реализует хранение узлов и направленных связей (IS-A, AKO, HAS-PROPERTY,
-CAUSES, REQUIRES), а также 4 типа запросов с обходом графа в ширину (BFS).
+Хранит узлы (классы, экземпляры, свойства) и направленные отношения
+(IS-A, AKO, имеет_свойство, повышает, снижает, приводит_к).
+Реализует 4 типа запросов к БЗ на основе обхода графа в ширину (BFS).
 """
 
 from collections import deque
@@ -11,34 +12,34 @@ from typing import Dict, List, Optional, Set, Tuple
 
 @dataclass(frozen=True)
 class SemanticNode:
-    """Узел семантической сети (класс, экземпляр, ситуация, свойство)."""
+    """Узел семантической сети."""
 
     name: str
-    node_type: str  # 'class', 'instance', 'condition', 'situation', 'property'
+    node_type: str  # 'class', 'instance', 'property'
 
 
 @dataclass(frozen=True)
 class SemanticRelation:
-    """Направленная дуга семантической сети."""
+    """Направленная связь между двумя узлами сети."""
 
     source: str
-    relation_type: str  # 'IS-A', 'AKO', 'HAS-PROPERTY', 'CAUSES', 'REQUIRES'
+    relation_type: str  # 'IS-A', 'AKO', 'имеет_свойство', 'повышает', 'снижает', 'приводит_к'
     target: str
 
 
 class SemanticNetwork:
-    """Графовая структура для представления знаний в виде семантической сети."""
+    """Графовая модель представления знаний."""
 
     def __init__(self) -> None:
         self.nodes: Dict[str, SemanticNode] = {}
         self.relations: List[SemanticRelation] = []
 
-    def add_node(self, name: str, node_type: str = "concept") -> None:
-        """Добавляет узел в семантическую сеть."""
+    def add_node(self, name: str, node_type: str = "instance") -> None:
+        """Добавляет узел в сеть."""
         self.nodes[name] = SemanticNode(name=name, node_type=node_type)
 
     def add_relation(self, source: str, relation_type: str, target: str) -> None:
-        """Добавляет направленную связь между двумя узлами."""
+        """Добавляет направленную дугу между узлами."""
         if source not in self.nodes:
             self.add_node(source)
         if target not in self.nodes:
@@ -50,7 +51,7 @@ class SemanticNetwork:
     def get_outgoing(
         self, node_name: str, relation_types: Optional[Tuple[str, ...]] = None
     ) -> List[SemanticRelation]:
-        """Возвращает исходящие связи из узла."""
+        """Возвращает исходящие связи узла."""
         return [
             r
             for r in self.relations
@@ -61,7 +62,7 @@ class SemanticNetwork:
     def get_incoming(
         self, node_name: str, relation_types: Optional[Tuple[str, ...]] = None
     ) -> List[SemanticRelation]:
-        """Возвращает входящие связи в узел."""
+        """Возвращает входящие связи узла."""
         return [
             r
             for r in self.relations
@@ -70,14 +71,11 @@ class SemanticNetwork:
         ]
 
     # -------------------------------------------------------------------------
-    # Запросы к БЗ (требование №3 методички: не менее 3 типов запросов)
+    # Запросы к базе знаний (требование №3 методички)
     # -------------------------------------------------------------------------
 
     def query_is_a(self, entity: str, target_class: str) -> Tuple[bool, List[str]]:
-        """
-        Тип запроса 1: «Является ли [entity] экземпляром/подклассом [target_class]?»
-        Выполняет BFS по иерархическим связям IS-A и AKO.
-        """
+        """Запрос 1: «Является ли [entity] экземпляром/подклассом [target_class]?»"""
         if entity not in self.nodes or target_class not in self.nodes:
             return False, []
         if entity == target_class:
@@ -89,61 +87,53 @@ class SemanticNetwork:
         while queue:
             current, path = queue.popleft()
             for rel in self.get_outgoing(current, ("IS-A", "AKO")):
+                step = f"--[{rel.relation_type}]--> {rel.target}"
                 if rel.target == target_class:
-                    return True, path + [f"--[{rel.relation_type}]--> {rel.target}"]
+                    return True, path + [step]
                 if rel.target not in visited:
                     visited.add(rel.target)
-                    queue.append((rel.target, path + [f"--[{rel.relation_type}]--> {rel.target}"]))
+                    queue.append((rel.target, path + [step]))
 
         return False, []
 
     def get_inherited_properties(self, entity: str) -> List[Tuple[str, str]]:
-        """
-        Возвращает список (свойство, откуда_унаследовано) для узла
-        с учётом наследования по связям IS-A и AKO.
-        """
+        """Возвращает прямые и унаследованные по IS-A / AKO свойства узла."""
         if entity not in self.nodes:
             return []
 
-        result: List[Tuple[str, str]] = []
-        seen_props: Set[str] = set()
+        props: List[Tuple[str, str]] = []
+        seen: Set[str] = set()
         queue = deque([entity])
         visited: Set[str] = {entity}
 
         while queue:
             current = queue.popleft()
-            for rel in self.get_outgoing(current, ("HAS-PROPERTY", "REQUIRES")):
-                if rel.target not in seen_props:
-                    seen_props.add(rel.target)
-                    result.append((rel.target, current))
+            for rel in self.get_outgoing(current, ("имеет_свойство",)):
+                if rel.target not in seen:
+                    seen.add(rel.target)
+                    props.append((rel.target, current))
             for rel in self.get_outgoing(current, ("IS-A", "AKO")):
                 if rel.target not in visited:
                     visited.add(rel.target)
                     queue.append(rel.target)
 
-        return result
+        return props
 
     def query_has_property(self, entity: str, prop_name: str) -> Tuple[bool, str]:
-        """
-        Тип запроса 2: «Имеет ли [entity] свойство/требование [prop_name]?»
-        Учитывает наследование свойств от родительских классов.
-        """
+        """Запрос 2: «Имеет ли [entity] свойство [prop_name]?» (с наследованием)."""
         if entity not in self.nodes or prop_name not in self.nodes:
             return False, ""
 
-        for prop, source_node in self.get_inherited_properties(entity):
+        for prop, owner in self.get_inherited_properties(entity):
             if prop == prop_name:
-                if source_node == entity:
+                if owner == entity:
                     return True, f"Прямая связь от '{entity}' к '{prop_name}'"
-                return True, f"Унаследовано от класса '{source_node}' (через IS-A / AKO)"
+                return True, f"Унаследовано от класса '{owner}' через IS-A / AKO"
 
         return False, ""
 
     def query_subtypes(self, target_class: str) -> List[str]:
-        """
-        Тип запроса 3: «Какие есть типы / экземпляры у класса [target_class]?»
-        Выполняет обратный BFS по связям AKO и IS-A.
-        """
+        """Запрос 3: «Какие есть подтипы / экземпляры у класса [target_class]?»"""
         if target_class not in self.nodes:
             return []
 
@@ -162,9 +152,7 @@ class SemanticNetwork:
         return subtypes
 
     def query_find_path(self, start: str, end: str) -> Optional[List[str]]:
-        """
-        Тип запроса 4: поиск кратчайшей цепочки связей между двумя узлами (BFS).
-        """
+        """Запрос 4: поиск кратчайшего пути связей между узлами (BFS)."""
         if start not in self.nodes or end not in self.nodes:
             return None
         if start == end:
@@ -175,7 +163,6 @@ class SemanticNetwork:
 
         while queue:
             current, path = queue.popleft()
-            # Просматриваем исходящие и входящие связи для поиска пути в графе
             neighbors = [
                 (rel.target, f"--[{rel.relation_type}]--> {rel.target}")
                 for rel in self.get_outgoing(current)
@@ -183,11 +170,11 @@ class SemanticNetwork:
                 (rel.source, f"<--[{rel.relation_type}]-- {rel.source}")
                 for rel in self.get_incoming(current)
             ]
-            for next_node, step_label in neighbors:
-                if next_node == end:
-                    return path + [step_label]
-                if next_node not in visited:
-                    visited.add(next_node)
-                    queue.append((next_node, path + [step_label]))
+            for nxt, label in neighbors:
+                if nxt == end:
+                    return path + [label]
+                if nxt not in visited:
+                    visited.add(nxt)
+                    queue.append((nxt, path + [label]))
 
         return None

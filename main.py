@@ -1,8 +1,8 @@
 """
 Диалоговый интерфейс пользователя для ЭС на основе семантической сети.
 Поддерживает:
-  1) Прогнозирование оценки студента (прямой вывод по сети);
-  2) 4 типа запросов к базе знаний (IS-A/AKO, свойства, подтипы, путь в графе).
+  1) Прогнозирование оценки студента;
+  2) 4 типа запросов к семантической БЗ (IS-A/AKO, свойства, подтипы, путь).
 """
 
 from explanation import ExplanationModule
@@ -34,7 +34,7 @@ def ask_choice(prompt: str, options: tuple[str, ...]) -> str:
 
 
 def run_prediction(network: SemanticNetwork) -> None:
-    """Режим прогнозирования экзаменационной оценки."""
+    """Запускает режим прогнозирования оценки на экзамене."""
     wm = WorkingMemory()
     for key, val in DEFAULT_THRESHOLDS.items():
         wm.set_fact(key, val, source="initial")
@@ -65,30 +65,30 @@ def run_prediction(network: SemanticNetwork) -> None:
 def handle_queries(network: SemanticNetwork, mode: str) -> None:
     """Обработка 4 типов запросов к семантической БЗ."""
     if mode == "2":
-        entity = input("Введите проверяемый узел (например, Отлично (5)): ").strip()
-        target = input("Введите целевой класс (например, Экзаменационная оценка): ").strip()
+        entity = input("Проверяемый узел (например, Отлично (5)): ").strip()
+        target = input("Целевой класс (например, Экзаменационная оценка): ").strip()
         ok, path = network.query_is_a(entity, target)
         if ok:
             print("Ответ: ДА.", " ".join(path))
         else:
-            print(f"Ответ: НЕТ (узел '{entity}' не относится к классу '{target}').")
+            print(f"Ответ: НЕТ ('{entity}' не относится к классу '{target}').")
 
     elif mode == "3":
-        entity = input("Введите узел (например, Хорошо (4) или Сильная база): ").strip()
-        prop = input("Введите свойство/требование (например, Зачёт экзамена): ").strip()
+        entity = input("Узел (например, Хорошо (4)): ").strip()
+        prop = input("Свойство (например, Зачёт экзамена): ").strip()
         ok, reason = network.query_has_property(entity, prop)
         if ok:
             print(f"Ответ: ДА. ({reason})")
         else:
-            print(f"Ответ: НЕТ (у '{entity}' не найдено свойство '{prop}').")
+            print(f"Ответ: НЕТ (у '{entity}' нет свойства '{prop}').")
 
     elif mode == "4":
-        target = input("Введите класс (например, Положительная оценка): ").strip()
+        target = input("Класс (например, Положительная оценка или Фактор экзамена): ").strip()
         subtypes = network.query_subtypes(target)
         if subtypes:
-            print(f"Типы / экземпляры '{target}': {', '.join(subtypes)}")
+            print(f"Подтипы / экземпляры '{target}': {', '.join(subtypes)}")
         else:
-            print(f"У узла '{target}' не найдено подтипов (или узел отсутствует в БЗ).")
+            print(f"У узла '{target}' не найдено подтипов.")
 
     elif mode == "5":
         start = input("Начальный узел: ").strip()
@@ -101,23 +101,23 @@ def handle_queries(network: SemanticNetwork, mode: str) -> None:
 
     elif mode == "6":
         print("\nВсе узлы семантической сети:")
-        for i, name in enumerate(network.nodes.keys(), start=1):
-            print(f"  {i}. {name}")
+        for i, (name, node) in enumerate(network.nodes.items(), start=1):
+            print(f"  {i}. {name} ({node.node_type})")
 
 
 def main() -> None:
     network = build_exam_network()
     print("============================================================")
     print("  ЭС «ПРОГНОЗ ОЦЕНКИ НА ЭКЗАМЕНЕ» (СЕМАНТИЧЕСКАЯ СЕТЬ)")
-    print(f"  Загружено узлов: {len(network.nodes)}, связей: {len(network.relations)}")
+    print(f"  Узлов: {len(network.nodes)}, связей: {len(network.relations)}")
     print("============================================================")
 
     while True:
         print("\nВыберите режим работы:")
-        print("  1 - Прогноз оценки студента (логический вывод по сети)")
+        print("  1 - Прогноз оценки студента")
         print("  2 - Запрос 1: Является ли X чем-то (IS-A / AKO)?")
-        print("  3 - Запрос 2: Имеет ли X свойство / требование Y?")
-        print("  4 - Запрос 3: Какие есть типы / экземпляры у класса X?")
+        print("  3 - Запрос 2: Имеет ли X свойство Y?")
+        print("  4 - Запрос 3: Какие есть типы / элементы у класса X?")
         print("  5 - Запрос 4: Найти цепочку связей между X и Y")
         print("  6 - Показать все узлы сети")
         print("  0 - Выход")
