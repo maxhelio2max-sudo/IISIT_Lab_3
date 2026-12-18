@@ -1,8 +1,7 @@
 """
 Ядро семантической сети.
-Хранит узлы (классы, экземпляры, свойства) и направленные отношения
-(IS-A, AKO, имеет_свойство, повышает, снижает, приводит_к).
-Реализует 4 типа запросов к БЗ на основе обхода графа в ширину (BFS).
+Поддерживает иерархические связи (IS-A, AKO), свойства (имеет_свойство)
+и именные связи условий/причин для всех оценок.
 """
 
 from collections import deque
@@ -10,12 +9,15 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Set, Tuple
 
 
+CONDITION_PREFIXES = ("требует", "желательно", "допускает", "причина", "в сумме")
+
+
 @dataclass(frozen=True)
 class SemanticNode:
     """Узел семантической сети."""
 
     name: str
-    node_type: str  # 'class', 'instance', 'property'
+    node_type: str
 
 
 @dataclass(frozen=True)
@@ -23,7 +25,7 @@ class SemanticRelation:
     """Направленная связь между двумя узлами сети."""
 
     source: str
-    relation_type: str  # 'IS-A', 'AKO', 'имеет_свойство', 'повышает', 'снижает', 'приводит_к'
+    relation_type: str
     target: str
 
 
@@ -35,11 +37,9 @@ class SemanticNetwork:
         self.relations: List[SemanticRelation] = []
 
     def add_node(self, name: str, node_type: str = "instance") -> None:
-        """Добавляет узел в сеть."""
         self.nodes[name] = SemanticNode(name=name, node_type=node_type)
 
     def add_relation(self, source: str, relation_type: str, target: str) -> None:
-        """Добавляет направленную дугу между узлами."""
         if source not in self.nodes:
             self.add_node(source)
         if target not in self.nodes:
@@ -48,10 +48,17 @@ class SemanticNetwork:
         if rel not in self.relations:
             self.relations.append(rel)
 
+    def resolve_node(self, name: str) -> Optional[str]:
+        """Находит точное имя узла без учёта регистра и разницы 'е'/'ё'."""
+        norm = name.strip().lower().replace("ё", "е")
+        for node_name in self.nodes:
+            if node_name.lower().replace("ё", "е") == norm:
+                return node_name
+        return None
+
     def get_outgoing(
         self, node_name: str, relation_types: Optional[Tuple[str, ...]] = None
     ) -> List[SemanticRelation]:
-        """Возвращает исходящие связи узла."""
         return [
             r
             for r in self.relations
@@ -62,7 +69,6 @@ class SemanticNetwork:
     def get_incoming(
         self, node_name: str, relation_types: Optional[Tuple[str, ...]] = None
     ) -> List[SemanticRelation]:
-        """Возвращает входящие связи узла."""
         return [
             r
             for r in self.relations
@@ -70,25 +76,23 @@ class SemanticNetwork:
             and (relation_types is None or r.relation_type in relation_types)
         ]
 
-    # -------------------------------------------------------------------------
-    # Запросы к базе знаний (требование №3 методички)
-    # -------------------------------------------------------------------------
-
     def query_is_a(self, entity: str, target_class: str) -> Tuple[bool, List[str]]:
         """Запрос 1: «Является ли [entity] экземпляром/подклассом [target_class]?»"""
-        if entity not in self.nodes or target_class not in self.nodes:
+        src = self.resolve_node(entity)
+        dst = self.resolve_node(target_class)
+        if not src or not dst:
             return False, []
-        if entity == target_class:
-            return True, [entity]
+        if src == dst:
+            return True, [src]
 
-        queue = deque([(entity, [entity])])
-        visited: Set[str] = {entity}
+        queue = deque([(src, [src])])
+        visited: Set[str] = {src}
 
         while queue:
             current, path = queue.popleft()
             for rel in self.get_outgoing(current, ("IS-A", "AKO")):
                 step = f"--[{rel.relation_type}]--> {rel.target}"
-                if rel.target == target_class:
+                if rel.target == dst:
                     return True, path + [step]
                 if rel.target not in visited:
                     visited.add(rel.target)
@@ -98,13 +102,14 @@ class SemanticNetwork:
 
     def get_inherited_properties(self, entity: str) -> List[Tuple[str, str]]:
         """Возвращает прямые и унаследованные по IS-A / AKO свойства узла."""
-        if entity not in self.nodes:
+        src = self.resolve_node(entity)
+        if not src:
             return []
 
         props: List[Tuple[str, str]] = []
         seen: Set[str] = set()
-        queue = deque([entity])
-        visited: Set[str] = {entity}
+        queue = deque([src])
+        visited: Set[str] = {src}
 
         while queue:
             current = queue.popleft()
@@ -120,26 +125,33 @@ class SemanticNetwork:
         return props
 
     def query_has_property(self, entity: str, prop_name: str) -> Tuple[bool, str]:
-        """Запрос 2: «Имеет ли [entity] свойство [prop_name]?» (с наследованием)."""
-        if entity not in self.nodes or prop_name not in self.nodes:
+        """Запрос 2: «Имеет ли [entity] свойство/условие [prop_name]?»"""
+        src = self.resolve_node(entity)
+        prop_target = self.resolve_node(prop_name)
+        if not src or not prop_target:
             return False, ""
 
-        for prop, owner in self.get_inherited_properties(entity):
-            if prop == prop_name:
-                if owner == entity:
-                    return True, f"Прямая связь от '{entity}' к '{prop_name}'"
+        for prop, owner in self.get_inherited_properties(src):
+            if prop == prop_target:
+                if owner == src:
+                    return True, f"Прямая связь 'имеет_свойство' от '{src}'"
                 return True, f"Унаследовано от класса '{owner}' через IS-A / AKO"
+
+        for rel in self.get_outgoing(src):
+            if rel.relation_type.startswith(CONDITION_PREFIXES) and rel.target == prop_target:
+                return True, f"Прямая связь '{rel.relation_type}' для '{src}'"
 
         return False, ""
 
     def query_subtypes(self, target_class: str) -> List[str]:
         """Запрос 3: «Какие есть подтипы / экземпляры у класса [target_class]?»"""
-        if target_class not in self.nodes:
+        dst = self.resolve_node(target_class)
+        if not dst:
             return []
 
         subtypes: List[str] = []
-        queue = deque([target_class])
-        visited: Set[str] = {target_class}
+        queue = deque([dst])
+        visited: Set[str] = {dst}
 
         while queue:
             current = queue.popleft()
@@ -151,15 +163,54 @@ class SemanticNetwork:
 
         return subtypes
 
-    def query_find_path(self, start: str, end: str) -> Optional[List[str]]:
-        """Запрос 4: поиск кратчайшего пути связей между узлами (BFS)."""
-        if start not in self.nodes or end not in self.nodes:
-            return None
-        if start == end:
-            return [start]
+    def query_requirements(
+        self, grade_name: str
+    ) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]]]:
+        """
+        Запрос 4: «Что нужно / характерно для оценки [grade_name]?»
+        Возвращает:
+          - primary: обязательные требования ('требует ...') или прямые причины ('причина ...');
+          - secondary: дополнительные ('желательно ...', 'допускает ...', 'в сумме ...').
+        """
+        node = self.resolve_node(grade_name)
+        if not node:
+            return [], []
 
-        queue = deque([(start, [start])])
-        visited: Set[str] = {start}
+        primary = [
+            (r.relation_type, r.target)
+            for r in self.get_outgoing(node)
+            if r.relation_type.startswith(("требует", "причина"))
+        ]
+        secondary = [
+            (r.relation_type, r.target)
+            for r in self.get_outgoing(node)
+            if r.relation_type.startswith(("желательно", "допускает", "в сумме"))
+        ]
+        return primary, secondary
+
+    def query_by_relation(self, entity: str, relation_query: str) -> List[Tuple[str, str]]:
+        """Запрос 5: ответ по объекту и имени связи (или ключевому слову)."""
+        src = self.resolve_node(entity)
+        if not src:
+            return []
+        q = relation_query.strip().lower().replace("ё", "е")
+        return [
+            (r.relation_type, r.target)
+            for r in self.get_outgoing(src)
+            if q in r.relation_type.lower().replace("ё", "е")
+        ]
+
+    def query_find_path(self, start: str, end: str) -> Optional[List[str]]:
+        """Запрос 6: поиск кратчайшего пути связей между узлами (BFS)."""
+        src = self.resolve_node(start)
+        dst = self.resolve_node(end)
+        if not src or not dst:
+            return None
+        if src == dst:
+            return [src]
+
+        queue = deque([(src, [src])])
+        visited: Set[str] = {src}
 
         while queue:
             current, path = queue.popleft()
@@ -171,7 +222,7 @@ class SemanticNetwork:
                 for rel in self.get_incoming(current)
             ]
             for nxt, label in neighbors:
-                if nxt == end:
+                if nxt == dst:
                     return path + [label]
                 if nxt not in visited:
                     visited.add(nxt)

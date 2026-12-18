@@ -1,8 +1,6 @@
 """
 Диалоговый интерфейс пользователя для ЭС на основе семантической сети.
-Поддерживает:
-  1) Прогнозирование оценки студента;
-  2) 4 типа запросов к семантической БЗ (IS-A/AKO, свойства, подтипы, путь).
+Поддерживает прогноз оценки и ответы на вопросы по объектам и связям сети.
 """
 
 from explanation import ExplanationModule
@@ -34,7 +32,6 @@ def ask_choice(prompt: str, options: tuple[str, ...]) -> str:
 
 
 def run_prediction(network: SemanticNetwork) -> None:
-    """Запускает режим прогнозирования оценки на экзамене."""
     wm = WorkingMemory()
     for key, val in DEFAULT_THRESHOLDS.items():
         wm.set_fact(key, val, source="initial")
@@ -63,7 +60,6 @@ def run_prediction(network: SemanticNetwork) -> None:
 
 
 def handle_queries(network: SemanticNetwork, mode: str) -> None:
-    """Обработка 4 типов запросов к семантической БЗ."""
     if mode == "2":
         entity = input("Проверяемый узел (например, Отлично (5)): ").strip()
         target = input("Целевой класс (например, Экзаменационная оценка): ").strip()
@@ -83,14 +79,38 @@ def handle_queries(network: SemanticNetwork, mode: str) -> None:
             print(f"Ответ: НЕТ (у '{entity}' нет свойства '{prop}').")
 
     elif mode == "4":
-        target = input("Класс (например, Положительная оценка или Фактор экзамена): ").strip()
+        target = input("Класс (например, Положительная оценка): ").strip()
         subtypes = network.query_subtypes(target)
         if subtypes:
             print(f"Подтипы / экземпляры '{target}': {', '.join(subtypes)}")
         else:
             print(f"У узла '{target}' не найдено подтипов.")
 
+
     elif mode == "5":
+        grade = input(
+            "Оценка (например, Отлично (5), Хорошо (4), Удовлетворительно (3), Неудовлетворительно (2)): ").strip()
+        primary, secondary = network.query_requirements(grade)
+        if not primary and not secondary:
+            print(f"Для '{grade}' не заданы связи условий.")
+        else:
+            for rel_type, target in primary:
+                print(f"  [{rel_type}] -> {target}")
+            for rel_type, target in secondary:
+                print(f"  [{rel_type}] -> {target}")
+
+
+    elif mode == "6":
+        entity = input("Узел (например, Отлично (5)): ").strip()
+        rel_q = input("Связь или слово (например, требует посещаемость или посещаемость): ").strip()
+        matches = network.query_by_relation(entity, rel_q)
+        if matches:
+            for rel_type, target in matches:
+                print(f"  {entity} --[{rel_type}]--> {target}")
+        else:
+            print("Подходящих связей не найдено.")
+
+    elif mode == "7":
         start = input("Начальный узел: ").strip()
         end = input("Конечный узел: ").strip()
         path = network.query_find_path(start, end)
@@ -99,7 +119,7 @@ def handle_queries(network: SemanticNetwork, mode: str) -> None:
         else:
             print("Путь между указанными узлами не найден.")
 
-    elif mode == "6":
+    elif mode == "8":
         print("\nВсе узлы семантической сети:")
         for i, (name, node) in enumerate(network.nodes.items(), start=1):
             print(f"  {i}. {name} ({node.node_type})")
@@ -118,11 +138,13 @@ def main() -> None:
         print("  2 - Запрос 1: Является ли X чем-то (IS-A / AKO)?")
         print("  3 - Запрос 2: Имеет ли X свойство Y?")
         print("  4 - Запрос 3: Какие есть типы / элементы у класса X?")
-        print("  5 - Запрос 4: Найти цепочку связей между X и Y")
-        print("  6 - Показать все узлы сети")
+        print("  5 - Запрос 4: Что нужно / характерно для оценки (5 / 4 / 3 / 2)?")
+        print("  6 - Запрос 5: Ответ по конкретной связи (например, 'требует посещаемость')")
+        print("  7 - Запрос 6: Найти цепочку связей между X и Y")
+        print("  8 - Показать все узлы сети")
         print("  0 - Выход")
 
-        choice = ask_choice("Ваш выбор", ("0", "1", "2", "3", "4", "5", "6"))
+        choice = ask_choice("Ваш выбор", ("0", "1", "2", "3", "4", "5", "6", "7", "8"))
         if choice == "0":
             print("Работа завершена.")
             break

@@ -1,8 +1,7 @@
 """
 Машина логического вывода (МЛВ) на семантической сети.
-Сопоставляет факты из рабочей памяти с узлами факторов, анализирует связи
-'приводит_к', 'повышает' и 'снижает', выбирает оценку и её унаследованные
-свойства по IS-A / AKO, сохраняя результат и шаги вывода в WorkingMemory.
+Выполняет вывод оценки напрямую по именным связям оценок:
+'Отлично (5)', 'Хорошо (4)', 'Удовлетворительно (3)' и 'Неудовлетворительно (2)'.
 """
 
 from typing import List
@@ -19,7 +18,6 @@ class SemanticInferenceEngine:
         self.wm = wm
 
     def _map_facts_to_nodes(self) -> List[str]:
-        """Преобразует входные параметры из РП в активные узлы-признаки сети."""
         att = self.wm.get_fact("attendance_percent")
         att_thr = self.wm.get_fact("attendance_threshold", 75)
 
@@ -32,7 +30,7 @@ class SemanticInferenceEngine:
         teacher = self.wm.get_fact("teacher_strictness")
         noise = self.wm.get_fact("auditorium_noise")
 
-        active = [
+        return [
             "Высокая посещаемость" if att >= att_thr else "Низкая посещаемость",
             "Лабораторные сданы" if labs >= req_labs else "Долги по лабораторным",
             "Хорошая подготовка" if prep >= min_prep else "Слабая подготовка",
@@ -40,60 +38,73 @@ class SemanticInferenceEngine:
             if (teacher == "мягкий" and noise == "тихо")
             else "Напряжённые условия",
         ]
-        return active
 
     def run(self) -> None:
-        """Выполняет логический вывод по связям семантической сети."""
         active_factors = self._map_facts_to_nodes()
+        active_set = set(active_factors)
         self.wm.set_fact("active_factors", ", ".join(active_factors), source="derived")
 
+        # Получаем условия для каждой оценки напрямую из графа
+        req_5, _ = self.network.query_requirements("Отлично (5)")
+        req_4, des_4 = self.network.query_requirements("Хорошо (4)")
+        req_3, allow_3 = self.network.query_requirements("Удовлетворительно (3)")
+        crit_2, sum_2 = self.network.query_requirements("Неудовлетворительно (2)")
+
         step = 0
-        direct_grades: List[str] = []
-        positive_factors: List[str] = []
-        negative_factors: List[str] = []
 
-        # 1. Анализ исходящих связей влияния от активных факторов
-        for factor in active_factors:
-            for rel in self.network.get_outgoing(factor, ("приводит_к", "повышает", "снижает")):
-                step += 1
-                if rel.relation_type == "приводит_к":
-                    direct_grades.append(rel.target)
-                elif rel.relation_type == "повышает":
-                    positive_factors.append(factor)
-                elif rel.relation_type == "снижает":
-                    negative_factors.append(factor)
+        # 1. Проверка критической причины для 'Неудовлетворительно (2)'
+        crit_hits = [(rel, tgt) for rel, tgt in crit_2 if tgt in active_set]
+        if crit_hits:
+            final_grade = "Неудовлетворительно (2)"
+            reason = f"Сработала критическая связь '{crit_hits[0][0]} -> {crit_hits[0][1]}'"
+            matched_edges = crit_hits
 
-                self.wm.record_step(
-                    rule_id=step,
-                    rule_name=f"Связь '{rel.relation_type}'",
-                    strategy_name="Семантический вывод",
-                    matched_facts={factor: "активен"},
-                    added_facts={rel.relation_type: rel.target},
-                )
+        # 2. Проверка всех требований для 'Отлично (5)'
+        elif req_5 and all(tgt in active_set for _, tgt in req_5):
+            final_grade = "Отлично (5)"
+            reason = "Выполнены все 4 обязательные связи 'требует ...' для 'Отлично (5)'"
+            matched_edges = req_5
 
-        # 2. Определение итоговой оценки
-        if direct_grades:
-            final_grade = direct_grades[0]
-            reason = "Есть блокирующий фактор (долги по лабораторным работам)"
+        # 3. Проверка для 'Хорошо (4)': обязательные + минимум 2 из 3 желательных
+        elif (
+            req_4
+            and all(tgt in active_set for _, tgt in req_4)
+            and sum(tgt in active_set for _, tgt in des_4) >= 2
+        ):
+            final_grade = "Хорошо (4)"
+            reason = "Выполнено 'требует лабораторные' и минимум 2 из 3 'желательно ...' для 'Хорошо (4)'"
+            matched_edges = req_4 + [(rel, tgt) for rel, tgt in des_4 if tgt in active_set]
+
+        # 4. Проверка для 'Удовлетворительно (3)': лабораторные сданы + не все 3 фактора провалены
+        elif (
+            req_3
+            and all(tgt in active_set for _, tgt in req_3)
+            and sum(tgt in active_set for _, tgt in allow_3) <= 2
+        ):
+            final_grade = "Удовлетворительно (3)"
+            reason = "Лабораторные сданы; допущены отдельные слабые факторы (связи 'допускает ...')"
+            matched_edges = req_3 + [(rel, tgt) for rel, tgt in allow_3 if tgt in active_set]
+
+        # 5. Иначе совокупный провал по всем 3 факторам -> 'Неудовлетворительно (2)'
         else:
-            pos_count = len(positive_factors)
-            if pos_count >= 4:
-                final_grade = "Отлично (5)"
-            elif pos_count == 3:
-                final_grade = "Хорошо (4)"
-            elif pos_count == 2:
-                final_grade = "Удовлетворительно (3)"
-            else:
-                final_grade = "Неудовлетворительно (2)"
-            reason = (
-                f"Повышающих факторов: {len(positive_factors)}, "
-                f"снижающих факторов: {len(negative_factors)}"
+            final_grade = "Неудовлетворительно (2)"
+            reason = "Совокупность всех 3 отрицательных факторов (связи 'в сумме ...')"
+            matched_edges = [(rel, tgt) for rel, tgt in sum_2 if tgt in active_set]
+
+        # Фиксируем пройденные связи в рабочей памяти для компоненты объяснения
+        for rel_type, target in matched_edges:
+            step += 1
+            self.wm.record_step(
+                rule_id=step,
+                rule_name=f"Связь '{rel_type}'",
+                strategy_name="Семантический вывод",
+                matched_facts={final_grade: "кандидат"},
+                added_facts={rel_type: target},
             )
 
         self.wm.set_fact("grade_label", final_grade, source="derived")
         self.wm.set_fact("grade_reason", reason, source="derived")
 
-        # 3. Получение прямых и унаследованных свойств оценки (по IS-A / AKO)
         props = self.network.get_inherited_properties(final_grade)
         props_text = ", ".join(f"{prop} (от '{owner}')" for prop, owner in props)
         self.wm.set_fact("grade_properties", props_text if props_text else "нет", source="derived")
@@ -101,7 +112,7 @@ class SemanticInferenceEngine:
         step += 1
         self.wm.record_step(
             rule_id=step,
-            rule_name="Выбор итоговой оценки и наследование свойств",
+            rule_name="Итоговый вывод и наследование свойств",
             strategy_name="Семантический вывод",
             matched_facts={"основание": reason},
             added_facts={"итоговая_оценка": final_grade},

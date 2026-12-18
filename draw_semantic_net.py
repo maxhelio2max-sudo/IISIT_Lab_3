@@ -1,6 +1,6 @@
 """
-Визуализация чистой семантической сети предметной области
-«Прогнозирование оценки на экзамене» с крупным читаемым шрифтом.
+Визуализация семантической сети с именованными связями
+для всех 4 оценок: Отлично (5), Хорошо (4), Удовлетворительно (3), Неудовлетворительно (2).
 Сохраняет файл semantic_network.png.
 """
 
@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Ellipse
 
 
-def draw_oval(ax, x, y, text, w=3.15, h=1.25, fc="white", fontsize=9.8):
+def draw_oval(ax, x, y, text, w=3.3, h=1.25, fc="white", fontsize=9.8):
     oval = Ellipse(
         (x, y),
         width=w,
@@ -34,7 +34,7 @@ def ellipse_edge_point(cx, cy, w, h, tx, ty):
     return cx + dx * t, cy + dy * t
 
 
-def draw_edge(ax, pos, sizes, src, dst, label, label_pos=0.5, dy_offset=0.0):
+def draw_edge(ax, pos, sizes, src, dst, label, label_pos=0.5, linestyle="-", color="black", lw=1.1):
     x1, y1 = pos[src]
     x2, y2 = pos[dst]
     w1, h1 = sizes[src]
@@ -49,8 +49,9 @@ def draw_edge(ax, pos, sizes, src, dst, label, label_pos=0.5, dy_offset=0.0):
         xytext=(sx, sy),
         arrowprops=dict(
             arrowstyle="-|>",
-            color="black",
-            lw=1.1,
+            color=color,
+            lw=lw,
+            linestyle=linestyle,
             shrinkA=0,
             shrinkB=1,
             mutation_scale=13,
@@ -59,95 +60,88 @@ def draw_edge(ax, pos, sizes, src, dst, label, label_pos=0.5, dy_offset=0.0):
     )
 
     lx = sx + (ex - sx) * label_pos
-    ly = sy + (ey - sy) * label_pos + dy_offset
+    ly = sy + (ey - sy) * label_pos
     ax.text(
         lx, ly, label,
         ha="center", va="center",
-        fontsize=8.3,
-        color="black",
+        fontsize=8.0,
+        color=color,
         bbox=dict(boxstyle="round,pad=0.14", fc="white", ec="none", alpha=0.92),
         zorder=5,
     )
 
 
 def main():
-    fig, ax = plt.subplots(figsize=(16, 9.2), dpi=220)
+    fig, ax = plt.subplots(figsize=(17.0, 10.5), dpi=220)
     fig.patch.set_facecolor("white")
     ax.set_facecolor("white")
-    ax.set_xlim(0.1, 29.2)
-    ax.set_ylim(0.2, 15.5)
+    ax.set_xlim(1.0, 28.2)
+    ax.set_ylim(0.0, 16.2)
     ax.axis("off")
 
     pos = {
-        # Левый блок: факторы
-        "Фактор\nэкзамена": (2.0, 7.8),
+        # Левый столбец: 4 положительных фактора (верх) и 4 отрицательных (низ)
+        "Высокая\nпосещаемость": (3.5, 15.0),
+        "Лабораторные\nсданы": (3.5, 13.0),
+        "Хорошая\nподготовка": (3.5, 11.0),
+        "Благоприятные\nусловия": (3.5, 9.0),
 
-        "Посещаемость": (6.5, 13.5),
-        "Допуск к\nэкзамену": (6.5, 9.7),
-        "Подготовка": (6.5, 5.9),
-        "Условия\nэкзамена": (6.5, 2.1),
+        "Низкая\nпосещаемость": (3.5, 6.7),
+        "Слабая\nподготовка": (3.5, 4.7),
+        "Напряжённые\nусловия": (3.5, 2.7),
+        "Долги по\nлабораторным": (3.5, 0.8),
 
-        "Высокая\nпосещаемость": (11.4, 14.5),
-        "Низкая\nпосещаемость": (11.4, 12.6),
-        "Лабораторные\nсданы": (11.4, 10.7),
-        "Долги по\nлабораторным": (11.4, 8.8),
-        "Хорошая\nподготовка": (11.4, 6.9),
-        "Слабая\nподготовка": (11.4, 5.0),
-        "Благоприятные\nусловия": (11.4, 3.1),
-        "Напряжённые\nусловия": (11.4, 1.2),
+        # Центр: все 4 оценки
+        "Отлично (5)": (14.2, 14.8),
+        "Хорошо (4)": (16.8, 11.6),
+        "Удовл. (3)": (16.8, 6.6),
+        "Неуд. (2)": (14.2, 1.4),
 
-        # Правый блок: оценки и свойства
-        "Зачёт\nэкзамена": (18.0, 14.2),
-        "Положительная\nоценка": (18.0, 10.4),
-        "Неудовлетворит.\nоценка": (18.0, 3.8),
-        "Пересдача": (18.0, 1.2),
-
-        "Отлично (5)": (22.8, 13.8),
-        "Хорошо (4)": (22.8, 11.4),
-        "Удовл. (3)": (22.8, 9.0),
-        "Экзаменац.\nоценка": (22.8, 6.5),
-        "Неуд. (2)": (22.8, 3.8),
-
-        "Повышенная\nстипендия": (27.2, 13.8),
+        # Правый блок: классы оценок и свойства
+        "Повышенная\nстипендия": (22.2, 14.8),
+        "Зачёт\nэкзамена": (26.0, 12.6),
+        "Положительная\nоценка": (22.2, 10.2),
+        "Экзаменац.\nоценка": (25.8, 6.8),
+        "Неудовлетворит.\nоценка": (22.2, 3.4),
+        "Пересдача": (25.8, 1.4),
     }
 
-    sizes = {name: (3.15, 1.25) for name in pos}
+    sizes = {name: (3.3, 1.25) for name in pos}
     for name, (x, y) in pos.items():
-        draw_oval(ax, x, y, name, w=3.15, h=1.25, fc="white", fontsize=9.8)
+        draw_oval(ax, x, y, name, w=3.3, h=1.25, fc="white", fontsize=9.8)
 
-    # Иерархия факторов (AKO и IS-A)
-    for cls_name in ("Посещаемость", "Допуск к\nэкзамену", "Подготовка", "Условия\nэкзамена"):
-        draw_edge(ax, pos, sizes, cls_name, "Фактор\nэкзамена", "AKO")
+    # 1. Отлично (5)
+    draw_edge(ax, pos, sizes, "Отлично (5)", "Высокая\nпосещаемость", "требует посещаемость", label_pos=0.46, color="#1A365D", lw=1.3)
+    draw_edge(ax, pos, sizes, "Отлично (5)", "Лабораторные\nсданы", "требует лабораторные", label_pos=0.42, color="#1A365D", lw=1.3)
+    draw_edge(ax, pos, sizes, "Отлично (5)", "Хорошая\nподготовка", "требует подготовку", label_pos=0.35, color="#1A365D", lw=1.3)
+    draw_edge(ax, pos, sizes, "Отлично (5)", "Благоприятные\nусловия", "требует условия", label_pos=0.25, color="#1A365D", lw=1.3)
 
-    draw_edge(ax, pos, sizes, "Высокая\nпосещаемость", "Посещаемость", "IS-A")
-    draw_edge(ax, pos, sizes, "Низкая\nпосещаемость", "Посещаемость", "IS-A")
-    draw_edge(ax, pos, sizes, "Лабораторные\nсданы", "Допуск к\nэкзамену", "IS-A")
-    draw_edge(ax, pos, sizes, "Долги по\nлабораторным", "Допуск к\nэкзамену", "IS-A")
-    draw_edge(ax, pos, sizes, "Хорошая\nподготовка", "Подготовка", "IS-A")
-    draw_edge(ax, pos, sizes, "Слабая\nподготовка", "Подготовка", "IS-A")
-    draw_edge(ax, pos, sizes, "Благоприятные\nусловия", "Условия\nэкзамена", "IS-A")
-    draw_edge(ax, pos, sizes, "Напряжённые\nусловия", "Условия\nэкзамена", "IS-A")
+    # 2. Хорошо (4)
+    draw_edge(ax, pos, sizes, "Хорошо (4)", "Лабораторные\nсданы", "требует лабораторные", label_pos=0.24, color="#2B6CB0", lw=1.3)
+    draw_edge(ax, pos, sizes, "Хорошо (4)", "Высокая\nпосещаемость", "желательно посещаемость", label_pos=0.28, linestyle="--", color="#2B6CB0")
+    draw_edge(ax, pos, sizes, "Хорошо (4)", "Хорошая\nподготовка", "желательно подготовку", label_pos=0.30, linestyle="--", color="#2B6CB0")
+    draw_edge(ax, pos, sizes, "Хорошо (4)", "Благоприятные\nусловия", "желательно условия", label_pos=0.24, linestyle="--", color="#2B6CB0")
 
-    # Влияние факторов на оценку (центральное открытое пространство)
-    draw_edge(ax, pos, sizes, "Высокая\nпосещаемость", "Положительная\nоценка", "повышает", label_pos=0.40)
-    draw_edge(ax, pos, sizes, "Лабораторные\nсданы", "Положительная\nоценка", "повышает", label_pos=0.58)
-    draw_edge(ax, pos, sizes, "Хорошая\nподготовка", "Положительная\nоценка", "повышает", label_pos=0.38)
-    draw_edge(ax, pos, sizes, "Благоприятные\nусловия", "Положительная\nоценка", "повышает", label_pos=0.62)
+    # 3. Удовлетворительно (3)
+    draw_edge(ax, pos, sizes, "Удовлетворительно (3)" if False else "Удовл. (3)", "Лабораторные\nсданы", "требует лабораторные", label_pos=0.26, color="#975A16", lw=1.3)
+    draw_edge(ax, pos, sizes, "Удовл. (3)", "Низкая\nпосещаемость", "допускает посещаемость", label_pos=0.30, linestyle="--", color="#975A16")
+    draw_edge(ax, pos, sizes, "Удовл. (3)", "Слабая\nподготовка", "допускает подготовку", label_pos=0.34, linestyle="--", color="#975A16")
+    draw_edge(ax, pos, sizes, "Удовл. (3)", "Напряжённые\nусловия", "допускает условия", label_pos=0.26, linestyle="--", color="#975A16")
 
-    draw_edge(ax, pos, sizes, "Низкая\nпосещаемость", "Положительная\nоценка", "снижает", label_pos=0.60)
-    draw_edge(ax, pos, sizes, "Слабая\nподготовка", "Положительная\nоценка", "снижает", label_pos=0.38)
-    draw_edge(ax, pos, sizes, "Напряжённые\nусловия", "Положительная\nоценка", "снижает", label_pos=0.45)
+    # 4. Неудовлетворительно (2)
+    draw_edge(ax, pos, sizes, "Неуд. (2)", "Долги по\nлабораторным", "причина лабораторные", label_pos=0.48, color="#9B2C2C", lw=1.3)
+    draw_edge(ax, pos, sizes, "Неуд. (2)", "Низкая\nпосещаемость", "в сумме посещаемость", label_pos=0.26, linestyle="--", color="#9B2C2C")
+    draw_edge(ax, pos, sizes, "Неуд. (2)", "Слабая\nподготовка", "в сумме подготовка", label_pos=0.38, linestyle="--", color="#9B2C2C")
+    draw_edge(ax, pos, sizes, "Неуд. (2)", "Напряжённые\nусловия", "в сумме условия", label_pos=0.56, linestyle="--", color="#9B2C2C")
 
-    draw_edge(ax, pos, sizes, "Долги по\nлабораторным", "Неуд. (2)", "приводит_к", label_pos=0.52)
-
-    # Иерархия оценок и свойства (правая часть)
-    draw_edge(ax, pos, sizes, "Положительная\nоценка", "Экзаменац.\nоценка", "AKO")
-    draw_edge(ax, pos, sizes, "Неудовлетворит.\nоценка", "Экзаменац.\nоценка", "AKO")
-
+    # Иерархия оценок (IS-A, AKO) и свойства
     draw_edge(ax, pos, sizes, "Отлично (5)", "Положительная\nоценка", "IS-A")
     draw_edge(ax, pos, sizes, "Хорошо (4)", "Положительная\nоценка", "IS-A")
     draw_edge(ax, pos, sizes, "Удовл. (3)", "Положительная\nоценка", "IS-A")
+
     draw_edge(ax, pos, sizes, "Неуд. (2)", "Неудовлетворит.\nоценка", "IS-A")
+    draw_edge(ax, pos, sizes, "Положительная\nоценка", "Экзаменац.\nоценка", "AKO")
+    draw_edge(ax, pos, sizes, "Неудовлетворит.\nоценка", "Экзаменац.\nоценка", "AKO")
 
     draw_edge(ax, pos, sizes, "Положительная\nоценка", "Зачёт\nэкзамена", "имеет_свойство")
     draw_edge(ax, pos, sizes, "Отлично (5)", "Повышенная\nстипендия", "имеет_свойство")
